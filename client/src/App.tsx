@@ -6,12 +6,13 @@ import {
   getCurrentUser,
   getDashboard,
   logout,
+  type AppUser,
   type DashboardData,
 } from "./api";
 import "./styles.css";
 
 function App() {
-  const [user, setUser] = useState<string | null>(null);
+  const [user, setUser] = useState<AppUser | null>(null);
   const [loading, setLoading] = useState(true);
   const [initialDashboardData, setInitialDashboardData] =
     useState<DashboardData | null>(null);
@@ -52,10 +53,18 @@ function App() {
     };
   }, []);
 
-  async function handleLogout() {
-    await logout();
+  function handleLogout() {
+    // Start the server logout request.
+    const logoutRequest = logout();
+
+    // Immediately clear the local session and return to login.
     setInitialDashboardData(null);
     setUser(null);
+
+    // Handle any server-side logout failure without delaying the UI.
+    logoutRequest.catch((error) => {
+      console.error("Server logout failed:", error);
+    });
   }
 
   // Initial loading spinner.

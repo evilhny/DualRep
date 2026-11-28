@@ -1,4 +1,4 @@
-
+import type { AppUser } from "../api";
 import { useCallback, useEffect, useState } from "react";
 import { LogOut, Settings, Moon } from "lucide-react";
 import {
@@ -16,13 +16,20 @@ import MonthView from "./MonthView";
 import SettingsModal from "./Settings";
 
 interface DashboardProps {
-  user: string;
+  user: AppUser;
   onLogout: () => void;
   initialData: DashboardData | null;
 }
 
+type DashboardUser = "Icefox" | "Damian" | "Odin";
 
-type DashboardUser = "Icefox" | "Damian";
+const DASHBOARD_USERS: DashboardUser[] = ["Icefox", "Damian", "Odin"];
+
+const USER_COLORS: Record<DashboardUser, string> = {
+  Icefox: "#A4193D",
+  Damian: "#FFDFB9",
+  Odin: "#4B5563",
+};
 
 function getLocalDateKey(date: Date): string {
   return [
@@ -62,14 +69,23 @@ function Dashboard({
   const [monthData, setMonthData] = useState<MonthData | null>(null);
   const [monthError, setMonthError] = useState("");
 
-  const [visibleSevenDayUsers, setVisibleSevenDayUsers] = useState({
+  const [visibleSevenDayUsers, setVisibleSevenDayUsers] = useState<
+    Record<DashboardUser, boolean>
+  >({
     Icefox: true,
     Damian: true,
+    Odin: true,
   });
 
-  const [hoveredChartIndex, setHoveredChartIndex] = useState<number | null>(null);
+  const [hoveredChartIndex, setHoveredChartIndex] = useState<number | null>(
+    null
+  );
+
   const [chartRange, setChartRange] = useState<"week" | "month">("week");
-  const [chartMonthData, setChartMonthData] = useState<{ key: string; month: MonthData }[]>([]);
+
+  const [chartMonthData, setChartMonthData] = useState<
+    { key: string; month: MonthData }[]
+  >([]);
 
   const loadDashboard = useCallback(async () => {
     try {
@@ -142,9 +158,13 @@ function Dashboard({
           })
         );
 
-        if (!cancelled) setChartMonthData(results);
+        if (!cancelled) {
+          setChartMonthData(results);
+        }
       } catch {
-        if (!cancelled) setChartMonthData([]);
+        if (!cancelled) {
+          setChartMonthData([]);
+        }
       }
     }
 
@@ -246,7 +266,7 @@ function Dashboard({
   const todayEntry = last7Days[last7Days.length - 1];
 
   const isRestDay = Boolean(
-    todayEntry?.restDays?.[user as DashboardUser]
+    (todayEntry?.restDays as Record<string, boolean> | undefined)?.[user]
   );
 
   const hasLoggedToday = (data.today[user] ?? 0) > 0;
@@ -265,18 +285,33 @@ function Dashboard({
           }
 
           return dates.map((date) => {
-            const monthKey = date.slice(0, 7).replace("-", "-");
-            const monthForDate = chartMonthData.find((entry) => entry.key ===
-              `${Number(monthKey.slice(0, 4))}-${Number(monthKey.slice(5, 7))}`
+            const monthKey = date.slice(0, 7);
+
+            const monthForDate = chartMonthData.find(
+              (entry) =>
+                entry.key ===
+                `${Number(monthKey.slice(0, 4))}-${Number(
+                  monthKey.slice(5, 7)
+                )}`
             )?.month;
+
+            const monthValues = monthForDate?.data as
+              | Record<string, Record<string, number>>
+              | undefined;
+
+            const monthRestDays = monthForDate?.restDays as
+              | Record<string, string[]>
+              | undefined;
 
             return {
               date,
-              Icefox: monthForDate?.data?.Icefox?.[date] ?? 0,
-              Damian: monthForDate?.data?.Damian?.[date] ?? 0,
+              Icefox: monthValues?.Icefox?.[date] ?? 0,
+              Damian: monthValues?.Damian?.[date] ?? 0,
+              Odin: monthValues?.Odin?.[date] ?? 0,
               restDays: {
-                Icefox: monthForDate?.restDays?.Icefox?.includes(date) ?? false,
-                Damian: monthForDate?.restDays?.Damian?.includes(date) ?? false,
+                Icefox: monthRestDays?.Icefox?.includes(date) ?? false,
+                Damian: monthRestDays?.Damian?.includes(date) ?? false,
+                Odin: monthRestDays?.Odin?.includes(date) ?? false,
               },
             };
           });
@@ -284,7 +319,10 @@ function Dashboard({
 
   const maxDailyReps = Math.max(
     1,
-    ...chartDays.flatMap((day) => [day.Icefox, day.Damian])
+    ...chartDays.flatMap((day) => {
+      const values = day as typeof day & Record<DashboardUser, number>;
+      return DASHBOARD_USERS.map((name) => values[name] ?? 0);
+    })
   );
 
   // SVG coordinates for the daily trend lines.
@@ -298,7 +336,10 @@ function Dashboard({
   const chartPlotHeight = chartBottom - chartTop;
 
   function getChartX(index: number): number {
-    if (chartDays.length <= 1) return chartLeft + chartPlotWidth / 2;
+    if (chartDays.length <= 1) {
+      return chartLeft + chartPlotWidth / 2;
+    }
+
     return chartLeft + (index / (chartDays.length - 1)) * chartPlotWidth;
   }
 
@@ -310,12 +351,21 @@ function Dashboard({
     // Keep every date on the X-axis, but omit rest days from this user's line.
     const workoutDays = chartDays
       .map((day, index) => ({ day, index }))
-      .filter(({ day }) => !day.restDays?.[userName]);
+      .filter(({ day }) => {
+        const restDays = day.restDays as
+          | Record<string, boolean>
+          | undefined;
+
+        return !restDays?.[userName];
+      });
 
     return workoutDays
       .map(({ day, index }, pointIndex) => {
         const command = pointIndex === 0 ? "M" : "L";
-        return `${command} ${getChartX(index)} ${getChartY(day[userName])}`;
+        const values = day as typeof day & Record<DashboardUser, number>;
+        const reps = values[userName] ?? 0;
+
+        return `${command} ${getChartX(index)} ${getChartY(reps)}`;
       })
       .join(" ");
   }
@@ -346,13 +396,20 @@ function Dashboard({
     });
   }
 
-  const icefoxTotal = visibleSevenDayUsers.Icefox
-    ? chartDays.reduce((total, day) => total + day.Icefox, 0)
-    : 0;
-
-  const damianTotal = visibleSevenDayUsers.Damian
-    ? chartDays.reduce((total, day) => total + day.Damian, 0)
-    : 0;
+  const chartTotals: Record<DashboardUser, number> = {
+    Icefox: visibleSevenDayUsers.Icefox
+      ? chartDays.reduce((total, day) => total + day.Icefox, 0)
+      : 0,
+    Damian: visibleSevenDayUsers.Damian
+      ? chartDays.reduce((total, day) => total + day.Damian, 0)
+      : 0,
+    Odin: visibleSevenDayUsers.Odin
+      ? chartDays.reduce((total, day) => {
+          const values = day as typeof day & Record<DashboardUser, number>;
+          return total + (values.Odin ?? 0);
+        }, 0)
+      : 0,
+  };
 
   function toggleSevenDayUser(userName: DashboardUser) {
     setVisibleSevenDayUsers((current) => ({
@@ -372,18 +429,31 @@ function Dashboard({
     };
   }
 
-  const selectedDaySets = monthData?.sets?.[selectedDate];
+  const selectedDaySets = monthData?.sets?.[selectedDate] as
+    | Record<DashboardUser, PushupSet[]>
+    | undefined;
 
-  const selectedDayTotals = {
-    Icefox: monthData?.data?.Icefox?.[selectedDate] ?? 0,
-    Damian: monthData?.data?.Damian?.[selectedDate] ?? 0,
+  const selectedMonthValues = monthData?.data as
+    | Record<string, Record<string, number>>
+    | undefined;
+
+  const selectedMonthRestDays = monthData?.restDays as
+    | Record<string, string[]>
+    | undefined;
+
+  const selectedDayTotals: Record<DashboardUser, number> = {
+    Icefox: selectedMonthValues?.Icefox?.[selectedDate] ?? 0,
+    Damian: selectedMonthValues?.Damian?.[selectedDate] ?? 0,
+    Odin: selectedMonthValues?.Odin?.[selectedDate] ?? 0,
   };
 
-  const selectedDayRest = {
+  const selectedDayRest: Record<DashboardUser, boolean> = {
     Icefox:
-      monthData?.restDays?.Icefox?.includes(selectedDate) ?? false,
+      selectedMonthRestDays?.Icefox?.includes(selectedDate) ?? false,
     Damian:
-      monthData?.restDays?.Damian?.includes(selectedDate) ?? false,
+      selectedMonthRestDays?.Damian?.includes(selectedDate) ?? false,
+    Odin:
+      selectedMonthRestDays?.Odin?.includes(selectedDate) ?? false,
   };
 
   function renderDailyBreakdown(userName: DashboardUser) {
@@ -398,7 +468,10 @@ function Dashboard({
       >
         <div className="daily-user-header">
           <div className="daily-user-identity">
-            <span className={`legend-dot ${userName.toLowerCase()}-dot`} />
+            <span
+              className={`legend-dot ${userName.toLowerCase()}-dot`}
+              style={{ backgroundColor: USER_COLORS[userName] }}
+            />
             <h3>{userName}</h3>
           </div>
 
@@ -413,12 +486,40 @@ function Dashboard({
             Rest day
           </p>
         ) : sets.length > 0 ? (
-          <div className="daily-set-list">
-            {sets.map((set) => (
-              <div className="daily-set-pill" key={set.id}>
-                <span className="daily-set-type">{set.type}</span>
-                <strong>{set.reps}</strong>
-              </div>
+          <div
+            className="daily-set-inline-list"
+            aria-label={`${sets.length} push-up sets`}
+            style={{
+              display: "flex",
+              flexWrap: "wrap",
+              alignItems: "center",
+              columnGap: "7px",
+              rowGap: "4px",
+              fontSize: "0.88rem",
+              lineHeight: 1.5,
+              color: "rgba(255, 223, 185, 0.78)",
+            }}
+          >
+            {sets.map((set, index) => (
+              <span
+                className="daily-set-inline-item"
+                key={`${set.type}-${index}`}
+                style={{ whiteSpace: "nowrap" }}
+              >
+                <span className="daily-set-type">{set.type}</span>{" "}
+                <strong style={{ fontWeight: 650 }}>{set.reps}</strong>
+                {index < sets.length - 1 && (
+                  <span
+                    aria-hidden="true"
+                    style={{
+                      marginLeft: "7px",
+                      color: "rgba(255, 223, 185, 0.38)",
+                    }}
+                  >
+                    ·
+                  </span>
+                )}
+              </span>
             ))}
           </div>
         ) : (
@@ -597,13 +698,19 @@ function Dashboard({
               <h2 className="section-title">
                 {chartRange === "week" ? "Last 7 days" : "Last 30 days"}
               </h2>
+
               <p className="section-description">
-                Daily push-up reps · both users
+                Daily push-up reps · all users
               </p>
+
               <div
                 role="group"
                 aria-label="Graph date range"
-                style={{ display: "inline-flex", gap: "5px", marginTop: "10px" }}
+                style={{
+                  display: "inline-flex",
+                  gap: "5px",
+                  marginTop: "10px",
+                }}
               >
                 {(["week", "month"] as const).map((range) => (
                   <button
@@ -617,15 +724,19 @@ function Dashboard({
                     style={{
                       padding: "6px 12px",
                       border: `1px solid ${
-                        chartRange === range ? "#a4193d" : "rgba(255, 223, 185, 0.2)"
+                        chartRange === range
+                          ? "#a4193d"
+                          : "rgba(255, 223, 185, 0.2)"
                       }`,
                       borderRadius: "999px",
-                      background: chartRange === range
-                        ? "#a4193d"
-                        : "rgba(255, 223, 185, 0.06)",
-                      color: chartRange === range
-                        ? "#ffffff"
-                        : "rgba(255, 223, 185, 0.65)",
+                      background:
+                        chartRange === range
+                          ? "#a4193d"
+                          : "rgba(255, 223, 185, 0.06)",
+                      color:
+                        chartRange === range
+                          ? "#ffffff"
+                          : "rgba(255, 223, 185, 0.65)",
                       cursor: "pointer",
                       font: "inherit",
                       fontSize: "12px",
@@ -638,71 +749,54 @@ function Dashboard({
             </div>
 
             <div className="seven-day-legend">
-              <button
-                type="button"
-                className="legend-item"
-                onClick={() => toggleSevenDayUser("Icefox")}
-                aria-pressed={visibleSevenDayUsers.Icefox}
-                style={{
-                  padding: "7px 11px",
-                  border: `1px solid ${
-                    visibleSevenDayUsers.Icefox
-                      ? "#a4193d"
-                      : "rgba(255, 223, 185, 0.2)"
-                  }`,
-                  borderRadius: "999px",
-                  background: visibleSevenDayUsers.Icefox
-                    ? "#a4193d"
-                    : "rgba(255, 223, 185, 0.06)",
-                  color: visibleSevenDayUsers.Icefox
-                    ? "#ffffff"
-                    : "rgba(255, 223, 185, 0.45)",
-                  cursor: "pointer",
-                  opacity: visibleSevenDayUsers.Icefox ? 1 : 0.65,
-                  transition: "all 180ms ease",
-                }}
-              >
-                Icefox
-              </button>
+              {DASHBOARD_USERS.map((userName) => {
+                const color = USER_COLORS[userName];
+                const isVisible = visibleSevenDayUsers[userName];
+                const isDamian = userName === "Damian";
 
-              <button
-                type="button"
-                className="legend-item"
-                onClick={() => toggleSevenDayUser("Damian")}
-                aria-pressed={visibleSevenDayUsers.Damian}
-                style={{
-                  padding: "7px 11px",
-                  border: `1px solid ${
-                    visibleSevenDayUsers.Damian
-                      ? "#ffdfb9"
-                      : "rgba(255, 223, 185, 0.2)"
-                  }`,
-                  borderRadius: "999px",
-                  background: visibleSevenDayUsers.Damian
-                    ? "#ffdfb9"
-                    : "rgba(255, 223, 185, 0.06)",
-                  color: visibleSevenDayUsers.Damian
-                    ? "#100d1d"
-                    : "rgba(255, 223, 185, 0.45)",
-                  cursor: "pointer",
-                  opacity: visibleSevenDayUsers.Damian ? 1 : 0.65,
-                  transition: "all 180ms ease",
-                }}
-              >
-                Damian
-              </button>
+                return (
+                  <button
+                    key={userName}
+                    type="button"
+                    className="legend-item"
+                    onClick={() => toggleSevenDayUser(userName)}
+                    aria-pressed={isVisible}
+                    style={{
+                      padding: "7px 11px",
+                      border: `1px solid ${
+                        isVisible ? color : "rgba(255, 223, 185, 0.2)"
+                      }`,
+                      borderRadius: "999px",
+                      background: isVisible
+                        ? color
+                        : "rgba(255, 223, 185, 0.06)",
+                      color: isVisible
+                        ? isDamian
+                          ? "#100d1d"
+                          : "#ffffff"
+                        : "rgba(255, 223, 185, 0.45)",
+                      cursor: "pointer",
+                      opacity: isVisible ? 1 : 0.65,
+                      transition: "all 180ms ease",
+                    }}
+                  >
+                    {userName}
+                  </button>
+                );
+              })}
             </div>
           </div>
 
           <div
             className="seven-day-chart"
             role="img"
-            aria-label={`Daily push-up reps over the last ${chartRange === "week" ? "seven" : "thirty"} days. Icefox ${
-              visibleSevenDayUsers.Icefox ? "visible" : "hidden"
-            }, Damian ${
-              visibleSevenDayUsers.Damian ? "visible" : "hidden"
-            }.`}
-            style={{ width: "100%", overflow: "hidden" }}
+            aria-label={`Daily push-up reps over the last ${
+              chartRange === "week" ? "seven" : "thirty"
+            } days. ${DASHBOARD_USERS.map(
+              (name) =>
+                `${name} ${visibleSevenDayUsers[name] ? "visible" : "hidden"}`
+            ).join(", ")}.`}
+            style={{ width: "100%", overflow: "hidden", background: "none",}}
           >
             <svg
               viewBox={`0 0 ${chartWidth} ${chartHeight}`}
@@ -742,76 +836,71 @@ function Dashboard({
                 );
               })}
 
-              {visibleSevenDayUsers.Icefox && chartDays.length > 0 && (
-                <>
-                  <path
-                    d={getLinePath("Icefox")}
-                    fill="none"
-                    stroke="#A4193D"
-                    strokeWidth="3.5"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  />
-                  {chartDays.map((day, index) => {
-                    if (day.restDays?.Icefox) return null;
+              {/* One chart series per user */}
+              {DASHBOARD_USERS.map((userName) => {
+                if (
+                  !visibleSevenDayUsers[userName] ||
+                  chartDays.length === 0
+                ) {
+                  return null;
+                }
 
-                    return (
-                      <circle
-                        key={`icefox-${day.date}`}
-                        cx={getChartX(index)}
-                        cy={getChartY(day.Icefox)}
-                        r="5"
-                        fill="#A4193D"
-                        stroke="#160f18"
-                        strokeWidth="2"
-                        onFocus={() => setHoveredChartIndex(index)}
-                        onBlur={() => setHoveredChartIndex(null)}
-                        tabIndex={0}
-                      >
-                        <title>{`Icefox: ${day.Icefox} reps`}</title>
-                      </circle>
-                    );
-                  })}
-                </>
-              )}
+                const color = USER_COLORS[userName];
 
-              {visibleSevenDayUsers.Damian && chartDays.length > 0 && (
-                <>
-                  <path
-                    d={getLinePath("Damian")}
-                    fill="none"
-                    stroke="#FFDFB9"
-                    strokeWidth="3.5"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  />
-                  {chartDays.map((day, index) => {
-                    if (day.restDays?.Damian) return null;
+                const userValues = chartDays.map((day) => {
+                  const values = day as typeof day &
+                    Record<DashboardUser, number>;
 
-                    return (
-                      <circle
-                        key={`damian-${day.date}`}
-                        cx={getChartX(index)}
-                        cy={getChartY(day.Damian)}
-                        r="5"
-                        fill="#FFDFB9"
-                        stroke="#160f18"
-                        strokeWidth="2"
-                        onFocus={() => setHoveredChartIndex(index)}
-                        onBlur={() => setHoveredChartIndex(null)}
-                        tabIndex={0}
-                      >
-                        <title>{`Damian: ${day.Damian} reps`}</title>
-                      </circle>
-                    );
-                  })}
-                </>
-              )}
+                  return values[userName] ?? 0;
+                });
 
+                return (
+                  <g key={`series-${userName}`}>
+                    <path
+                      d={getLinePath(userName)}
+                      fill="none"
+                      stroke={color}
+                      strokeWidth="3.5"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+
+                    {chartDays.map((day, index) => {
+                      const restDays = day.restDays as
+                        | Record<string, boolean>
+                        | undefined;
+
+                      if (restDays?.[userName]) return null;
+
+                      const reps = userValues[index];
+
+                      return (
+                        <circle
+                          key={`${userName.toLowerCase()}-${day.date}`}
+                          cx={getChartX(index)}
+                          cy={getChartY(reps)}
+                          r="5"
+                          fill={color}
+                          stroke="#160f18"
+                          strokeWidth="2"
+                          onFocus={() => setHoveredChartIndex(index)}
+                          onBlur={() => setHoveredChartIndex(null)}
+                          tabIndex={0}
+                        >
+                          <title>{`${userName}: ${reps} reps`}</title>
+                        </circle>
+                      );
+                    })}
+                  </g>
+                );
+              })}
+
+              {/* Date labels */}
               {chartDays.map((day, index) => {
                 const { weekday, day: dayNumber } = formatDay(day.date);
                 const x = getChartX(index);
                 const parsedDate = new Date(`${day.date}T00:00:00`);
+
                 const showMonthLabel =
                   chartRange === "week" ||
                   index % 5 === 0 ||
@@ -830,8 +919,11 @@ function Dashboard({
                     >
                       {chartRange === "week"
                         ? weekday
-                        : parsedDate.toLocaleDateString("en-US", { month: "short" })}
+                        : parsedDate.toLocaleDateString("en-US", {
+                            month: "short",
+                          })}
                     </text>
+
                     <text
                       x={x}
                       y="237"
@@ -845,15 +937,19 @@ function Dashboard({
                 );
               })}
 
-              {/* Full-height hover columns: hovering anywhere above a date selects it. */}
+              {/* Full-height hover columns */}
               {chartDays.map((day, index) => {
                 const pointX = getChartX(index);
-                const previousX = index === 0
-                  ? chartLeft
-                  : (getChartX(index - 1) + pointX) / 2;
-                const nextX = index === chartDays.length - 1
-                  ? chartRight
-                  : (pointX + getChartX(index + 1)) / 2;
+
+                const previousX =
+                  index === 0
+                    ? chartLeft
+                    : (getChartX(index - 1) + pointX) / 2;
+
+                const nextX =
+                  index === chartDays.length - 1
+                    ? chartRight
+                    : (pointX + getChartX(index + 1)) / 2;
 
                 return (
                   <rect
@@ -875,76 +971,101 @@ function Dashboard({
                 );
               })}
 
-              {hoveredChartIndex !== null && chartDays[hoveredChartIndex] && (() => {
-                const day = chartDays[hoveredChartIndex];
-                const x = getChartX(hoveredChartIndex);
-                const y = Math.min(
-                  getChartY(Math.max(day.Icefox, day.Damian)),
-                  chartBottom - 8
-                );
-                const tooltipWidth = 190;
-                const tooltipHeight = 84;
-                const tooltipX = Math.max(
-                  8,
-                  Math.min(x + 12, chartWidth - tooltipWidth - 8)
-                );
-                const tooltipY = Math.max(
-                  8,
-                  Math.min(y - tooltipHeight - 10, chartBottom - tooltipHeight - 4)
-                );
-                const tooltipDate = new Date(`${day.date}T00:00:00`)
-                  .toLocaleDateString("en-US", {
-                    weekday: "short",
-                    month: "short",
-                    day: "numeric",
-                  });
-
-                return (
-                  <g
+              {/* Vertical guide for the currently hovered data point */}
+              {hoveredChartIndex !== null &&
+                chartDays[hoveredChartIndex] && (
+                  <line
+                    x1={getChartX(hoveredChartIndex)}
+                    x2={getChartX(hoveredChartIndex)}
+                    y1={chartTop}
+                    y2={chartBottom}
+                    stroke="rgba(255, 223, 185, 0.55)"
+                    strokeWidth="1.5"
+                    strokeDasharray="3 5"
                     pointerEvents="none"
-                    style={{ filter: "drop-shadow(0 3px 8px rgba(0,0,0,0.35))" }}
-                  >
-                    <rect
-                      x={tooltipX}
-                      y={tooltipY}
-                      width={tooltipWidth}
-                      height={tooltipHeight}
-                      rx="8"
-                      fill="#21171c"
-                      stroke="rgba(255, 223, 185, 0.35)"
-                    />
-                    <text
-                      x={tooltipX + 12}
-                      y={tooltipY + 24}
-                      fill="#FFDFB9"
-                      fontSize="13"
-                      fontWeight="700"
+                  />
+                )}
+
+              {/* Hover tooltip */}
+              {hoveredChartIndex !== null &&
+                chartDays[hoveredChartIndex] &&
+                (() => {
+                  const day = chartDays[hoveredChartIndex];
+                  const values = day as typeof day &
+                    Record<DashboardUser, number>;
+
+                  const restDays = day.restDays as
+                    | Record<string, boolean>
+                    | undefined;
+
+                  const x = getChartX(hoveredChartIndex);
+
+                  const highestReps = Math.max(
+                    ...DASHBOARD_USERS.map(
+                      (name) => values[name] ?? 0
+                    )
+                  );
+
+                  const y = Math.min(
+                    getChartY(highestReps),
+                    chartBottom - 8
+                  );
+
+                  const tooltipWidth = 190;
+                  const tooltipHeight = 82;
+
+                  const tooltipX = Math.max(
+                    8,
+                    Math.min(x + 12, chartWidth - tooltipWidth - 8)
+                  );
+
+                  const tooltipY = Math.max(
+                    8,
+                    Math.min(
+                      y - tooltipHeight - 10,
+                      chartBottom - tooltipHeight - 4
+                    )
+                  );
+
+                  return (
+                    <g
+                      pointerEvents="none"
+                      style={{
+                        filter:
+                          "drop-shadow(0 3px 8px rgba(0,0,0,0.35))",
+                      }}
                     >
-                      {tooltipDate}
-                    </text>
-                    <text
-                      x={tooltipX + 12}
-                      y={tooltipY + 50}
-                      fill="#E5A0B3"
-                      fontSize="13"
-                    >
-                      {`Icefox: ${
-                        day.restDays?.Icefox ? "Rest day" : `${day.Icefox} reps`
-                      }`}
-                    </text>
-                    <text
-                      x={tooltipX + 12}
-                      y={tooltipY + 72}
-                      fill="#FFDFB9"
-                      fontSize="13"
-                    >
-                      {`Damian: ${
-                        day.restDays?.Damian ? "Rest day" : `${day.Damian} reps`
-                      }`}
-                    </text>
-                  </g>
-                );
-              })()}
+                      <rect
+                        x={tooltipX}
+                        y={tooltipY}
+                        width={tooltipWidth}
+                        height={tooltipHeight}
+                        rx="8"
+                        fill="#21171c"
+                        stroke="rgba(255, 223, 185, 0.35)"
+                      />
+
+                      {DASHBOARD_USERS.map((userName, index) => {
+                        const reps = values[userName] ?? 0;
+
+                        return (
+                          <text
+                            key={userName}
+                            x={tooltipX + 12}
+                            y={tooltipY + 25 + index * 19}
+                            fill={USER_COLORS[userName]}
+                            fontSize="14"
+                            fontWeight="600"
+                          >
+                            {`${userName}: ${
+                              restDays?.[userName] ? "Rest day" : reps
+                            }`}
+                          </text>
+                        );
+                      })}
+                    </g>
+                  );
+                })()}
             </svg>
           </div>
 
@@ -952,18 +1073,20 @@ function Dashboard({
             <span className="chart-caption">Reps per day</span>
 
             <div className="seven-day-totals">
-              {visibleSevenDayUsers.Icefox && (
-                <span className="seven-day-total">
-                  <i className="legend-dot icefox-dot" />
-                  Icefox <strong>{icefoxTotal}</strong>
-                </span>
-              )}
-
-              {visibleSevenDayUsers.Damian && (
-                <span className="seven-day-total">
-                  <i className="legend-dot damian-dot" />
-                  Damian <strong>{damianTotal}</strong>
-                </span>
+              {DASHBOARD_USERS.map(
+                (userName) =>
+                  visibleSevenDayUsers[userName] && (
+                    <span className="seven-day-total" key={userName}>
+                      <i
+                        className="legend-dot"
+                        style={{
+                          backgroundColor: USER_COLORS[userName],
+                        }}
+                      />
+                      {userName}{" "}
+                      <strong>{chartTotals[userName]}</strong>
+                    </span>
+                  )
               )}
             </div>
           </div>
@@ -998,164 +1121,196 @@ function Dashboard({
                 </p>
               ) : (
                 <div className="daily-breakdown-users">
-                  {renderDailyBreakdown("Icefox")}
-                  {renderDailyBreakdown("Damian")}
+                  {DASHBOARD_USERS.map((userName) =>
+                    renderDailyBreakdown(userName)
+                  )}
                 </div>
               )}
             </section>
 
-        {/* Personal bests for the signed-in user */}
-        <section className="dashboard-card personal-bests-card">
-          <div className="personal-bests-heading">
-            <div>
-              <p className="card-label">YOUR PERSONAL BESTS</p>
-              <h2 className="section-title">{user}</h2>
-            </div>
-            <p className="section-description">All-time records</p>
-          </div>
+            {/* Personal bests for the signed-in user */}
+            <section className="dashboard-card personal-bests-card">
+              <div className="personal-bests-heading">
+                <div>
+                  <p className="card-label">YOUR PERSONAL BESTS</p>
+                  <h2 className="section-title">{user}</h2>
+                </div>
 
-          <div
-            className="personal-bests-grid"
-            style={{
-              display: "grid",
-              gridTemplateColumns:
-                "repeat(auto-fit, minmax(min(100%, 240px), 1fr))",
-              gap: "16px",
-            }}
-          >
-            <div
-              className="personal-best-item"
-              style={{
-                padding: "18px",
-                borderRadius: "14px",
-                background: "rgba(255, 255, 255, 0.035)",
-                border: "1px solid rgba(255, 223, 185, 0.1)",
-              }}
-            >
-              <p className="card-label">BEST DAILY REPS</p>
-              <div
-                style={{
-                  display: "flex",
-                  alignItems: "baseline",
-                  gap: "7px",
-                }}
-              >
-                <strong style={{ fontSize: "2rem", color: "#A4193D" }}>
-                  {dailyBest?.reps ?? 0}
-                </strong>
-                <span className="section-description">reps</span>
+                <p className="section-description">All-time records</p>
               </div>
-              <p className="section-description" style={{ marginTop: "4px" }}>
-                {formatRecordDate(dailyBest?.date)}
-              </p>
 
               <div
-                role="progressbar"
-                aria-label="Today's progress toward your daily personal best"
-                aria-valuenow={Math.round(dailyProgress)}
-                aria-valuemin={0}
-                aria-valuemax={100}
+                className="personal-bests-grid"
                 style={{
-                  height: "8px",
-                  marginTop: "18px",
-                  borderRadius: "99px",
-                  overflow: "hidden",
-                  background: "rgba(255, 223, 185, 0.12)",
+                  display: "grid",
+                  gridTemplateColumns:
+                    "repeat(auto-fit, minmax(min(100%, 240px), 1fr))",
+                  gap: "16px",
                 }}
               >
+                {/* Daily personal best */}
                 <div
+                  className="personal-best-item"
                   style={{
-                    height: "100%",
-                    width: `${dailyProgress}%`,
-                    borderRadius: "99px",
-                    background: "#A4193D",
-                    transition: "width 250ms ease",
+                    padding: "18px",
+                    borderRadius: "14px",
+                    background: "rgba(255, 255, 255, 0.035)",
+                    border: "1px solid rgba(255, 223, 185, 0.1)",
                   }}
-                />
-              </div>
-              <div
-                style={{
-                  display: "flex",
-                  justifyContent: "space-between",
-                  gap: "8px",
-                  marginTop: "8px",
-                  fontSize: "0.82rem",
-                  color: "rgba(255, 223, 185, 0.7)",
-                }}
-              >
-                <span>Today: {todayReps} reps</span>
-                <strong>{Math.round(dailyProgress)}%</strong>
-              </div>
-            </div>
+                >
+                  <p className="card-label">BEST DAILY REPS</p>
 
-            <div
-              className="personal-best-item"
-              style={{
-                padding: "18px",
-                borderRadius: "14px",
-                background: "rgba(255, 255, 255, 0.035)",
-                border: "1px solid rgba(255, 223, 185, 0.1)",
-              }}
-            >
-              <p className="card-label">BEST WEEKLY REPS</p>
-              <div
-                style={{
-                  display: "flex",
-                  alignItems: "baseline",
-                  gap: "7px",
-                }}
-              >
-                <strong style={{ fontSize: "2rem", color: "#FFDFB9" }}>
-                  {weeklyBest?.reps ?? 0}
-                </strong>
-                <span className="section-description">reps</span>
-              </div>
-              <p className="section-description" style={{ marginTop: "4px" }}>
-                {weeklyBest?.startDate && weeklyBest?.endDate
-                  ? `${formatRecordDate(weeklyBest.startDate)} – ${formatRecordDate(weeklyBest.endDate)}`
-                  : "No record yet"}
-              </p>
+                  <div
+                    style={{
+                      display: "flex",
+                      alignItems: "baseline",
+                      gap: "7px",
+                    }}
+                  >
+                    <strong
+                      style={{
+                        fontSize: "2rem",
+                        color: USER_COLORS[user as DashboardUser] ?? "#A4193D",
+                      }}
+                    >
+                      {dailyBest?.reps ?? 0}
+                    </strong>
 
-              <div
-                role="progressbar"
-                aria-label="This week's progress toward your weekly personal best"
-                aria-valuenow={Math.round(weeklyProgress)}
-                aria-valuemin={0}
-                aria-valuemax={100}
-                style={{
-                  height: "8px",
-                  marginTop: "18px",
-                  borderRadius: "99px",
-                  overflow: "hidden",
-                  background: "rgba(255, 223, 185, 0.12)",
-                }}
-              >
+                    <span className="section-description">reps</span>
+                  </div>
+
+                  <p
+                    className="section-description"
+                    style={{ marginTop: "4px" }}
+                  >
+                    {formatRecordDate(dailyBest?.date)}
+                  </p>
+
+                  <div
+                    role="progressbar"
+                    aria-label="Today's progress toward your daily personal best"
+                    aria-valuenow={Math.round(dailyProgress)}
+                    aria-valuemin={0}
+                    aria-valuemax={100}
+                    style={{
+                      height: "8px",
+                      marginTop: "18px",
+                      borderRadius: "99px",
+                      overflow: "hidden",
+                      background: "rgba(255, 223, 185, 0.12)",
+                    }}
+                  >
+                    <div
+                      style={{
+                        height: "100%",
+                        width: `${dailyProgress}%`,
+                        borderRadius: "99px",
+                        background:
+                          USER_COLORS[user as DashboardUser] ?? "#A4193D",
+                        transition: "width 250ms ease",
+                      }}
+                    />
+                  </div>
+
+                  <div
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      gap: "8px",
+                      marginTop: "8px",
+                      fontSize: "0.82rem",
+                      color: "rgba(255, 223, 185, 0.7)",
+                    }}
+                  >
+                    <span>Today: {todayReps} reps</span>
+                    <strong>{Math.round(dailyProgress)}%</strong>
+                  </div>
+                </div>
+
+                {/* Weekly personal best */}
                 <div
+                  className="personal-best-item"
                   style={{
-                    height: "100%",
-                    width: `${weeklyProgress}%`,
-                    borderRadius: "99px",
-                    background: "#FFDFB9",
-                    transition: "width 250ms ease",
+                    padding: "18px",
+                    borderRadius: "14px",
+                    background: "rgba(255, 255, 255, 0.035)",
+                    border: "1px solid rgba(255, 223, 185, 0.1)",
                   }}
-                />
+                >
+                  <p className="card-label">BEST WEEKLY REPS</p>
+
+                  <div
+                    style={{
+                      display: "flex",
+                      alignItems: "baseline",
+                      gap: "7px",
+                    }}
+                  >
+                    <strong
+                      style={{
+                        fontSize: "2rem",
+                        color: USER_COLORS[user as DashboardUser] ?? "#FFDFB9",
+                      }}
+                    >
+                      {weeklyBest?.reps ?? 0}
+                    </strong>
+
+                    <span className="section-description">reps</span>
+                  </div>
+
+                  <p
+                    className="section-description"
+                    style={{ marginTop: "4px" }}
+                  >
+                    {weeklyBest?.startDate && weeklyBest?.endDate
+                      ? `${formatRecordDate(
+                          weeklyBest.startDate
+                        )} – ${formatRecordDate(weeklyBest.endDate)}`
+                      : "No record yet"}
+                  </p>
+
+                  <div
+                    role="progressbar"
+                    aria-label="This week's progress toward your weekly personal best"
+                    aria-valuenow={Math.round(weeklyProgress)}
+                    aria-valuemin={0}
+                    aria-valuemax={100}
+                    style={{
+                      height: "8px",
+                      marginTop: "18px",
+                      borderRadius: "99px",
+                      overflow: "hidden",
+                      background: "rgba(255, 223, 185, 0.12)",
+                    }}
+                  >
+                    <div
+                      style={{
+                        height: "100%",
+                        width: `${weeklyProgress}%`,
+                        borderRadius: "99px",
+                        background:
+                          USER_COLORS[user as DashboardUser] ?? "#FFDFB9",
+                        transition: "width 250ms ease",
+                      }}
+                    />
+                  </div>
+
+                  <div
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      gap: "8px",
+                      marginTop: "8px",
+                      fontSize: "0.82rem",
+                      color: "rgba(255, 223, 185, 0.7)",
+                    }}
+                  >
+                    <span>This week: {thisWeekReps} reps</span>
+                    <strong>{Math.round(weeklyProgress)}%</strong>
+                  </div>
+                </div>
               </div>
-              <div
-                style={{
-                  display: "flex",
-                  justifyContent: "space-between",
-                  gap: "8px",
-                  marginTop: "8px",
-                  fontSize: "0.82rem",
-                  color: "rgba(255, 223, 185, 0.7)",
-                }}
-              >
-                <span>This week: {thisWeekReps} reps</span>
-                <strong>{Math.round(weeklyProgress)}%</strong>
-              </div>
-            </div>
-          </div>
-        </section>
+            </section>
           </div>
         </div>
       </div>

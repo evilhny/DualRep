@@ -41,6 +41,21 @@ app.use(express.json());
 
 const TIME_ZONE = "Asia/Kolkata";
 
+// Supported account names are separate from active accounts.
+// The database's users.active flag controls login and app visibility.
+const SUPPORTED_USERS = ["Damian", "Icefox", "Odin"];
+
+async function getActiveUsers() {
+  const result = await db.query(
+    `SELECT username
+     FROM users
+     WHERE active = TRUE
+     ORDER BY id ASC`
+  );
+
+  return result.rows.map((row) => row.username);
+}
+
 function getIndiaDateTimeParts() {
   const parts = new Intl.DateTimeFormat("en-GB", {
     timeZone: TIME_ZONE,
@@ -105,6 +120,7 @@ function getMondayDate(dateString) {
 const DISCORD_USERS = {
   Icefox: process.env.DISCORD_ICEFOX_USER_ID,
   Damian: process.env.DISCORD_DAMIAN_USER_ID,
+  Odin: process.env.DISCORD_ODIN_USER_ID,
 };
 
 const DISCORD_ENABLED = Boolean(
@@ -272,7 +288,7 @@ async function checkDailyReminders() {
   try {
     const reminderDate = getIndiaDateString();
 
-    for (const user of ["Damian", "Icefox"]) {
+    for (const user of await getActiveUsers()) {
       await sendDailyReminder(user, reminderDate);
     }
   } catch (error) {
@@ -282,12 +298,12 @@ async function checkDailyReminders() {
   }
 }
 
+// Notify every other user who has enabled activity notifications.
 async function notifyPartnerOfSets(user, sets) {
-  const partner = user === "Icefox" ? "Damian" : "Icefox";
-
-  const settings = await getNotificationSettings(partner);
-
-  if (!settings.partnerSetEnabled) return;
+  const activeUsers = await getActiveUsers();
+  const recipients = activeUsers.filter(
+    (recipient) => recipient !== user
+  );
 
   const totalReps = sets.reduce(
     (total, set) => total + Number(set.reps),
@@ -296,17 +312,23 @@ async function notifyPartnerOfSets(user, sets) {
 
   const setLabel = sets.length === 1 ? "a set" : `${sets.length} sets`;
 
-  try {
-    await sendDiscordDm(
-      partner,
-      `${user} just logged ${setLabel} on DualRep: ${totalReps} reps.\n\n` +
-        `Your turn to get moving!`
-    );
-  } catch (error) {
-    console.error(
-      `[Discord] Could not send partner activity DM to ${partner}:`,
-      error.message
-    );
+  for (const recipient of recipients) {
+    try {
+      const settings = await getNotificationSettings(recipient);
+
+      if (!settings.partnerSetEnabled) continue;
+
+      await sendDiscordDm(
+        recipient,
+        `${user} just logged ${setLabel} on DualRep: ${totalReps} reps.\n\n` +
+          `Your turn to get moving!`
+      );
+    } catch (error) {
+      console.error(
+        `[Discord] Could not send activity notification to ${recipient}:`,
+        error.message
+      );
+    }
   }
 }
 
@@ -352,47 +374,61 @@ function normalizeUsername(username) {
 
   const normalized = username.trim().toLowerCase();
 
-  if (normalized === "damian") return "Damian";
-  if (normalized === "icefox") return "Icefox";
+  const user = SUPPORTED_USERS.find(
+    (supportedUser) => supportedUser.toLowerCase() === normalized
+  );
 
-  return null;
+  return user || null;
 }
 
 /* =========================
    AUTHENTICATION
 ========================= */
 
-// Check whether a username already has a password configured.
+// Check whether a username is active and whether its password is configured.
 app.post("/api/auth/status", async (req, res) => {
   const username = normalizeUsername(req.body?.username);
 
   if (!username) {
     return res.status(400).json({
-      error: "Username must be damian or icefox.",
+      error: "Username must be Damian, Icefox or Odin.",
     });
   }
 
   const result = await db.query(
-    `SELECT id
+    `SELECT id, password_hash, active
      FROM users
      WHERE username = $1
      LIMIT 1`,
     [username]
   );
 
+  const user = result.rows[0];
+
+  if (user && !user.active) {
+    return res.status(403).json({
+      active: false,
+      setupRequired: false,
+      error: "This account is currently inactive.",
+    });
+  }
+
   return res.json({
-    setupRequired: result.rowCount === 0,
+    active: true,
+    setupRequired: !user || !user.password_hash,
   });
 });
 
 // First-time password setup.
+// Supports both a pre-created account with a NULL password_hash and a
+// username that does not yet have a row in the users table.
 app.post("/api/auth/setup", async (req, res) => {
   const username = normalizeUsername(req.body?.username);
   const password = req.body?.password;
 
   if (!username) {
     return res.status(400).json({
-      error: "Username must be damian or icefox.",
+      error: "Username must be Damian, Icefox or Odin.",
     });
   }
 
@@ -402,22 +438,56 @@ app.post("/api/auth/setup", async (req, res) => {
     });
   }
 
-  const result = await db.query(
-    `INSERT INTO users (username, password_hash)
-     VALUES ($1, $2)
-     ON CONFLICT DO NOTHING
+  const passwordHash = hashPassword(password);
+
+  // First, try to initialize an existing active account that has no password.
+  const updated = await db.query(
+    `UPDATE users
+     SET password_hash = $2
+     WHERE username = $1
+       AND active = TRUE
+       AND password_hash IS NULL
      RETURNING id`,
-    [username, hashPassword(password)]
+    [username, passwordHash]
   );
 
-  if (result.rowCount === 0) {
+  let userId = updated.rows[0]?.id;
+
+  // If no pre-created account exists, create the account with its password.
+  if (!userId) {
+    const inserted = await db.query(
+      `INSERT INTO users (username, password_hash, active)
+       VALUES ($1, $2, TRUE)
+       ON CONFLICT (username) DO NOTHING
+       RETURNING id`,
+      [username, passwordHash]
+    );
+
+    userId = inserted.rows[0]?.id;
+  }
+
+  if (!userId) {
+    const existing = await db.query(
+      `SELECT active, password_hash
+       FROM users
+       WHERE username = $1`,
+      [username]
+    );
+
+    const account = existing.rows[0];
+
+    if (account && !account.active) {
+      return res.status(403).json({
+        error: "This account is currently inactive.",
+      });
+    }
+
     return res.status(409).json({
       error: "This username already has a password. Please log in.",
     });
   }
 
-  const token = await createSession(result.rows[0].id);
-
+  const token = await createSession(userId);
   setSessionCookie(res, token);
 
   return res.status(201).json({
@@ -437,7 +507,7 @@ app.post("/api/auth/login", async (req, res) => {
   }
 
   const result = await db.query(
-    `SELECT id, username, password_hash
+    `SELECT id, username, password_hash, active
      FROM users
      WHERE username = $1`,
     [username]
@@ -452,6 +522,19 @@ app.post("/api/auth/login", async (req, res) => {
     });
   }
 
+  if (!user.active) {
+    return res.status(403).json({
+      error: "This account is currently inactive.",
+    });
+  }
+
+  if (!user.password_hash) {
+    return res.status(409).json({
+      setupRequired: true,
+      error: "No password has been set for this username. Complete first-time setup.",
+    });
+  }
+
   if (!verifyPassword(password, user.password_hash)) {
     return res.status(401).json({
       error: "Incorrect username or password.",
@@ -459,7 +542,6 @@ app.post("/api/auth/login", async (req, res) => {
   }
 
   const token = await createSession(user.id);
-
   setSessionCookie(res, token);
 
   return res.json({
@@ -828,7 +910,7 @@ app.post("/api/sets", requireAuth, async (req, res) => {
 ========================= */
 
 app.get("/api/dashboard", requireAuth, async (req, res) => {
-  const users = ["Damian", "Icefox"];
+  const users = await getActiveUsers();
 
   const pushupTypes = [
     "Regular",
@@ -842,7 +924,7 @@ app.get("/api/dashboard", requireAuth, async (req, res) => {
   const weekStart = getMondayDate(todayString);
   const sevenDaysAgo = shiftDate(todayString, -6);
 
-  // Today's totals for both users.
+  // Today's totals for all users.
   const todayResult = await db.query(
     `SELECT
        "user",
@@ -853,10 +935,9 @@ app.get("/api/dashboard", requireAuth, async (req, res) => {
     [todayString]
   );
 
-  const today = {
-    Damian: 0,
-    Icefox: 0,
-  };
+  const today = Object.fromEntries(
+    users.map((user) => [user, 0])
+  );
 
   for (const row of todayResult.rows) {
     today[row.user] = Number(row.total);
@@ -902,10 +983,9 @@ app.get("/api/dashboard", requireAuth, async (req, res) => {
   }
 
   // Push-up dates and manual rest dates both count as active streak days.
-  const activeDaysByUser = {
-    Damian: new Set(),
-    Icefox: new Set(),
-  };
+  const activeDaysByUser = Object.fromEntries(
+    users.map((user) => [user, new Set()])
+  );
 
   const allActiveDaysResult = await db.query(
     `SELECT
@@ -965,7 +1045,7 @@ app.get("/api/dashboard", requireAuth, async (req, res) => {
        )::date AS day
      ),
      users AS (
-       SELECT unnest(ARRAY['Damian', 'Icefox']::text[]) AS username
+       SELECT unnest($3::text[]) AS username
      )
      SELECT
        dates.day::text AS date,
@@ -978,7 +1058,7 @@ app.get("/api/dashboard", requireAuth, async (req, res) => {
       AND (pushup_sets.created_at AT TIME ZONE 'Asia/Kolkata')::date = dates.day
      GROUP BY dates.day, users.username
      ORDER BY dates.day ASC, users.username ASC`,
-    [sevenDaysAgo, todayString]
+    [sevenDaysAgo, todayString, users]
   );
 
   // Rest-day markers for the same seven-day chart window.
@@ -992,10 +1072,9 @@ app.get("/api/dashboard", requireAuth, async (req, res) => {
     [sevenDaysAgo, todayString]
   );
 
-  const restDayLookup = {
-    Damian: new Set(),
-    Icefox: new Set(),
-  };
+  const restDayLookup = Object.fromEntries(
+    users.map((user) => [user, new Set()])
+  );
 
   for (const row of weeklyRestResult.rows) {
     if (restDayLookup[row.user]) {
@@ -1003,32 +1082,28 @@ app.get("/api/dashboard", requireAuth, async (req, res) => {
     }
   }
 
-  const dailyTotals = [];
+  // Build one daily chart record containing all three users.
+  const dailyTotalsByDate = new Map();
 
-  // The SQL query always returns two rows per date, one for each user.
-  for (let i = 0; i < last7Result.rows.length; i += 2) {
-    const dayRows = last7Result.rows.slice(i, i + 2);
+  for (const row of last7Result.rows) {
+    if (!dailyTotalsByDate.has(row.date)) {
+      const day = {
+        date: row.date,
+        restDays: {},
+      };
 
-    if (dayRows.length === 0) continue;
+      for (const user of users) {
+        day[user] = 0;
+        day.restDays[user] = restDayLookup[user].has(row.date);
+      }
 
-    const dayDate = dayRows[0].date;
-
-    const day = {
-      date: dayDate,
-      Damian: 0,
-      Icefox: 0,
-      restDays: {
-        Damian: restDayLookup.Damian.has(dayDate),
-        Icefox: restDayLookup.Icefox.has(dayDate),
-      },
-    };
-
-    for (const row of dayRows) {
-      day[row.user] = Number(row.total);
+      dailyTotalsByDate.set(row.date, day);
     }
 
-    dailyTotals.push(day);
+    dailyTotalsByDate.get(row.date)[row.user] = Number(row.total);
   }
+
+  const dailyTotals = [...dailyTotalsByDate.values()];
 
   // All-time personal bests for the authenticated user.
   // Dates are derived in IST so daily and weekly boundaries match the dashboard.
@@ -1100,6 +1175,7 @@ app.get("/api/dashboard", requireAuth, async (req, res) => {
 ========================= */
 
 app.get("/api/month", requireAuth, async (req, res) => {
+  const users = await getActiveUsers();
   const year = Number(req.query.year);
   const month = Number(req.query.month);
 
@@ -1159,10 +1235,9 @@ app.get("/api/month", requireAuth, async (req, res) => {
     ),
   ]);
 
-  const data = {
-    Damian: {},
-    Icefox: {},
-  };
+  const data = Object.fromEntries(
+    users.map((user) => [user, {}])
+  );
 
   for (const row of pushupResult.rows) {
     if (data[row.user]) {
@@ -1170,10 +1245,9 @@ app.get("/api/month", requireAuth, async (req, res) => {
     }
   }
 
-  const restDays = {
-    Damian: [],
-    Icefox: [],
-  };
+  const restDays = Object.fromEntries(
+    users.map((user) => [user, []])
+  );
 
   for (const row of restDayResult.rows) {
     if (restDays[row.user]) {
@@ -1185,10 +1259,9 @@ app.get("/api/month", requireAuth, async (req, res) => {
 
   for (const row of setsResult.rows) {
     if (!sets[row.day]) {
-      sets[row.day] = {
-        Damian: [],
-        Icefox: [],
-      };
+      sets[row.day] = Object.fromEntries(
+        users.map((user) => [user, []])
+      );
     }
 
     if (sets[row.day][row.user]) {

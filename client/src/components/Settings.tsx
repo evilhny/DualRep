@@ -249,7 +249,7 @@ function SettingsModal({ onClose }: Props) {
           <div className="settings-section-heading">
             <div>
               <h3>Activity notifications</h3>
-              <p>Get notified when your partner logs a push-up set.</p>
+              <p>Get notified when another participant logs a push-up set.</p>
             </div>
             <label className="settings-switch">
               <input

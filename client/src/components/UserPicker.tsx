@@ -4,14 +4,20 @@ import {
   checkUsername,
   login,
   setupPassword,
+  type AppUser,
 } from "../api";
 
 interface UserPickerProps {
-  onAuthenticated: (user: string) => void;
+  onAuthenticated: (user: AppUser) => void;
 }
+
+const USERS: AppUser[] = ["Icefox", "Damian", "Odin"];
 
 function UserPicker({ onAuthenticated }: UserPickerProps) {
   const [username, setUsername] = useState("");
+  const [authenticatedUsername, setAuthenticatedUsername] =
+    useState<AppUser | null>(null);
+
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
 
@@ -21,18 +27,27 @@ function UserPicker({ onAuthenticated }: UserPickerProps) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
-  async function handleUsernameSubmit(event: FormEvent<HTMLFormElement>) {
+  async function handleUsernameSubmit(
+    event: FormEvent<HTMLFormElement>
+  ) {
     event.preventDefault();
+
+    const normalizedUsername = USERS.find(
+      (user) => user.toLowerCase() === username.trim().toLowerCase()
+    );
+
+    if (!normalizedUsername) {
+      setError("Account not found. Please check your username.");
+      return;
+    }
 
     setError("");
     setLoading(true);
 
     try {
-      const normalizedUsername = username.trim().toLowerCase();
-
       const result = await checkUsername(normalizedUsername);
 
-      setUsername(normalizedUsername);
+      setAuthenticatedUsername(normalizedUsername);
       setSetupMode(result.setupRequired);
       setPassword("");
       setConfirmPassword("");
@@ -48,9 +63,12 @@ function UserPicker({ onAuthenticated }: UserPickerProps) {
     }
   }
 
-  async function handlePasswordSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  async function handlePasswordSubmit(
+    event: FormEvent<HTMLFormElement>
+  ) {
+    if (!authenticatedUsername) return;
 
+    event.preventDefault();
     setError("");
     setLoading(true);
 
@@ -66,10 +84,18 @@ function UserPicker({ onAuthenticated }: UserPickerProps) {
           return;
         }
 
-        const result = await setupPassword(username, password);
+        const result = await setupPassword(
+          authenticatedUsername,
+          password
+        );
+
         onAuthenticated(result.user);
       } else {
-        const result = await login(username, password);
+        const result = await login(
+          authenticatedUsername,
+          password
+        );
+
         onAuthenticated(result.user);
       }
     } catch (err) {
@@ -85,6 +111,7 @@ function UserPicker({ onAuthenticated }: UserPickerProps) {
 
   function handleBack() {
     setStep("username");
+    setAuthenticatedUsername(null);
     setPassword("");
     setConfirmPassword("");
     setError("");
@@ -118,15 +145,23 @@ function UserPicker({ onAuthenticated }: UserPickerProps) {
                 type="text"
                 placeholder="Username"
                 value={username}
-                onChange={(event) => setUsername(event.target.value)}
+                onChange={(event) => {
+                  setUsername(event.target.value);
+                  setError("");
+                }}
                 autoComplete="username"
+                autoCapitalize="none"
+                spellCheck={false}
                 autoFocus
                 required
               />
 
               {error && <p className="auth-error">{error}</p>}
 
-              <button type="submit" disabled={loading}>
+              <button
+                type="submit"
+                disabled={loading || !username.trim()}
+              >
                 {loading ? "Checking..." : "Continue"}
               </button>
             </form>
@@ -139,8 +174,8 @@ function UserPicker({ onAuthenticated }: UserPickerProps) {
 
             <p>
               {setupMode
-                ? `Create a password for ${username}.`
-                : `Signing in as ${username}.`}
+                ? `Create a password for ${authenticatedUsername}.`
+                : `Signing in as ${authenticatedUsername}.`}
             </p>
 
             <form

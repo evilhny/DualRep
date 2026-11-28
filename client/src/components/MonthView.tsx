@@ -11,6 +11,15 @@ interface MonthViewProps {
 }
 
 type MonthDirection = "next" | "previous";
+type DashboardUser = "Icefox" | "Damian" | "Odin";
+
+const USERS: DashboardUser[] = ["Icefox", "Damian", "Odin"];
+
+const USER_COLORS: Record<DashboardUser, string> = {
+  Icefox: "#A4193D",
+  Damian: "#FFDFB9",
+  Odin: "#4B5563",
+};
 
 function MonthView({
   refreshKey,
@@ -82,6 +91,14 @@ function MonthView({
     return `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
   }
 
+  const monthValues = data?.data as
+    | Record<string, Record<string, number>>
+    | undefined;
+
+  const monthRestDays = data?.restDays as
+    | Record<string, string[]>
+    | undefined;
+
   return (
     <section className="month-view">
       <div className="month-navigation">
@@ -107,17 +124,20 @@ function MonthView({
       </div>
 
       <div className="calendar-legend">
-        <div>
-          <span className="legend-dot icefox-dot" />
-          Icefox
-          <Moon size={12} className="legend-rest-icon icefox-rest" />
-        </div>
-
-        <div>
-          <span className="legend-dot damian-dot" />
-          Damian
-          <Moon size={12} className="legend-rest-icon damian-rest" />
-        </div>
+        {USERS.map((userName) => (
+          <div key={userName}>
+            <span
+              className={`legend-dot ${userName.toLowerCase()}-dot`}
+              style={{ backgroundColor: USER_COLORS[userName] }}
+            />
+            {userName}
+            <Moon
+              size={12}
+              className={`legend-rest-icon ${userName.toLowerCase()}-rest`}
+              style={{ color: USER_COLORS[userName] }}
+            />
+          </div>
+        ))}
       </div>
 
       <div className="calendar-weekdays">
@@ -155,20 +175,25 @@ function MonthView({
 
           const dateKey = getDateKey(day);
 
-          const icefoxTotal = data?.data.Icefox?.[dateKey] ?? 0;
-          const damianTotal = data?.data.Damian?.[dateKey] ?? 0;
+          const totals: Record<DashboardUser, number> = {
+            Icefox: monthValues?.Icefox?.[dateKey] ?? 0,
+            Damian: monthValues?.Damian?.[dateKey] ?? 0,
+            Odin: monthValues?.Odin?.[dateKey] ?? 0,
+          };
 
-          const icefoxRestDay =
-            data?.restDays?.Icefox?.includes(dateKey) ?? false;
+          const restDays: Record<DashboardUser, boolean> = {
+            Icefox: monthRestDays?.Icefox?.includes(dateKey) ?? false,
+            Damian: monthRestDays?.Damian?.includes(dateKey) ?? false,
+            Odin: monthRestDays?.Odin?.includes(dateKey) ?? false,
+          };
 
-          const damianRestDay =
-            data?.restDays?.Damian?.includes(dateKey) ?? false;
+          const hasActivity = USERS.some(
+            (userName) => totals[userName] > 0 || restDays[userName]
+          );
 
-          const hasActivity =
-            icefoxTotal > 0 ||
-            damianTotal > 0 ||
-            icefoxRestDay ||
-            damianRestDay;
+          const hasRestDay = USERS.some(
+            (userName) => restDays[userName]
+          );
 
           const isToday =
             today.getFullYear() === year &&
@@ -177,10 +202,13 @@ function MonthView({
 
           const isSelected = selectedDate === dateKey;
 
-          const tooltip = [
-            `Icefox: ${icefoxRestDay ? "Rest day" : `${icefoxTotal} reps`}`,
-            `Damian: ${damianRestDay ? "Rest day" : `${damianTotal} reps`}`,
-          ].join(" | ");
+          const tooltip = USERS.map((userName) =>
+            `${userName}: ${
+              restDays[userName]
+                ? "Rest day"
+                : `${totals[userName]} reps`
+            }`
+          ).join(" | ");
 
           return (
             <button
@@ -188,7 +216,7 @@ function MonthView({
               className={[
                 "calendar-day",
                 hasActivity ? "active" : "",
-                icefoxRestDay || damianRestDay ? "rest-day" : "",
+                hasRestDay ? "rest-day" : "",
                 isToday ? "today" : "",
                 isSelected ? "selected" : "",
               ]
@@ -204,29 +232,34 @@ function MonthView({
               <span className="day-number">{day}</span>
 
               <div className="activity-indicators">
-                {icefoxRestDay ? (
-                  <Moon
-                    size={12}
-                    className="activity-rest icefox-rest"
-                    aria-label="Icefox rest day"
-                  />
-                ) : (
-                  icefoxTotal > 0 && (
-                    <span className="activity-dot icefox-dot" />
-                  )
-                )}
+                {USERS.map((userName) => {
+                  if (restDays[userName]) {
+                    return (
+                      <Moon
+                        key={userName}
+                        size={12}
+                        className={`activity-rest ${userName.toLowerCase()}-rest`}
+                        style={{ color: USER_COLORS[userName] }}
+                        aria-label={`${userName} rest day`}
+                      />
+                    );
+                  }
 
-                {damianRestDay ? (
-                  <Moon
-                    size={12}
-                    className="activity-rest damian-rest"
-                    aria-label="Damian rest day"
-                  />
-                ) : (
-                  damianTotal > 0 && (
-                    <span className="activity-dot damian-dot" />
-                  )
-                )}
+                  if (totals[userName] > 0) {
+                    return (
+                      <span
+                        key={userName}
+                        className={`activity-dot ${userName.toLowerCase()}-dot`}
+                        style={{
+                          backgroundColor: USER_COLORS[userName],
+                        }}
+                        aria-label={`${userName}: ${totals[userName]} reps`}
+                      />
+                    );
+                  }
+
+                  return null;
+                })}
               </div>
             </button>
           );

@@ -18,6 +18,10 @@ function hashPassword(password) {
 // Verify a password against its stored hash.
 function verifyPassword(password, storedHash) {
   try {
+    if (!storedHash || typeof storedHash !== "string") {
+      return false;
+    }
+
     const [algorithm, salt, originalHash] = storedHash.split("$");
 
     if (algorithm !== "scrypt" || !salt || !originalHash) {
@@ -94,7 +98,7 @@ function clearSessionCookie(res) {
   );
 }
 
-// Require an authenticated session.
+// Require an authenticated session belonging to an active user.
 async function requireAuth(req, res, next) {
   try {
     const token = getCookieToken(req);
@@ -114,21 +118,25 @@ async function requireAuth(req, res, next) {
        JOIN users ON users.id = sessions.user_id
        WHERE sessions.token_hash = $1
          AND sessions.expires_at > NOW()
-         AND sessions.absolute_expires_at > NOW()`,
+         AND sessions.absolute_expires_at > NOW()
+         AND users.active = TRUE`,
       [tokenHash]
     );
 
     const session = result.rows[0];
 
     if (!session) {
-      // Remove this token if it exists but is no longer valid.
+      // Remove invalid, expired, or deactivated-user sessions.
       await db.query(
         "DELETE FROM sessions WHERE token_hash = $1",
         [tokenHash]
       );
 
       clearSessionCookie(res);
-      return res.status(401).json({ error: "Session expired or invalid." });
+
+      return res.status(401).json({
+        error: "Session expired, invalid, or account inactive.",
+      });
     }
 
     // Extend the inactivity deadline, but never beyond the absolute lifetime.
@@ -147,7 +155,10 @@ async function requireAuth(req, res, next) {
 
     if (refreshed.rowCount === 0) {
       clearSessionCookie(res);
-      return res.status(401).json({ error: "Session expired." });
+
+      return res.status(401).json({
+        error: "Session expired.",
+      });
     }
 
     req.user = {

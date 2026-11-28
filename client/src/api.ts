@@ -1,36 +1,15 @@
 
 /* =========================
-   AUTHENTICATION
+   SHARED TYPES
 ========================= */
 
-export interface AuthResponse {
-  user: string;
-}
+export type AppUser = "Icefox" | "Damian" | "Odin";
 
-export interface AuthStatusResponse {
-  setupRequired: boolean;
-}
+export const APP_USERS: AppUser[] = ["Icefox", "Damian", "Odin"];
 
-// Check whether the username needs first-time password setup.
-export async function checkUsername(
-  username: string
-): Promise<AuthStatusResponse> {
-  const response = await fetch("/api/auth/status", {
-    method: "POST",
-    credentials: "same-origin",
-    headers: {
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({ username }),
-  });
-
-  if (!response.ok) {
-    const error = await response.json();
-    throw new Error(error.error || "Could not verify username.");
-  }
-
-  return response.json();
-}
+/* =========================
+   SHARED HELPERS
+========================= */
 
 async function getError(response: Response): Promise<string> {
   try {
@@ -41,8 +20,40 @@ async function getError(response: Response): Promise<string> {
   }
 }
 
+/* =========================
+   AUTHENTICATION
+========================= */
+
+export interface AuthResponse {
+  user: AppUser;
+}
+
+export interface AuthStatusResponse {
+  setupRequired: boolean;
+}
+
+// Check whether the username needs first-time password setup.
+export async function checkUsername(
+  username: AppUser
+): Promise<AuthStatusResponse> {
+  const response = await fetch("/api/auth/status", {
+    method: "POST",
+    credentials: "same-origin",
+    headers: {
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ username: username.toLowerCase() }),
+  });
+
+  if (!response.ok) {
+    throw new Error(await getError(response));
+  }
+
+  return response.json();
+}
+
 // Check whether an existing session is valid.
-export async function getCurrentUser(): Promise<string | null> {
+export async function getCurrentUser(): Promise<AppUser | null> {
   const response = await fetch("/api/auth/me", {
     credentials: "same-origin",
   });
@@ -61,7 +72,7 @@ export async function getCurrentUser(): Promise<string | null> {
 
 // Log in using username and password.
 export async function login(
-  username: string,
+  username: AppUser,
   password: string
 ): Promise<AuthResponse> {
   const response = await fetch("/api/auth/login", {
@@ -70,11 +81,17 @@ export async function login(
     headers: {
       "Content-Type": "application/json",
     },
-    body: JSON.stringify({ username, password }),
+    body: JSON.stringify({ username: username.toLowerCase(), password }),
   });
 
   if (!response.ok) {
-    const error = await response.json();
+    let error: { error?: string; setupRequired?: boolean } = {};
+
+    try {
+      error = await response.json();
+    } catch {
+      throw new Error("Login failed.");
+    }
 
     if (error.setupRequired) {
       throw new Error("PASSWORD_NOT_SET");
@@ -88,7 +105,7 @@ export async function login(
 
 // Create a password for a username that has no password yet.
 export async function setupPassword(
-  username: string,
+  username: AppUser,
   password: string
 ): Promise<AuthResponse> {
   const response = await fetch("/api/auth/setup", {
@@ -97,7 +114,7 @@ export async function setupPassword(
     headers: {
       "Content-Type": "application/json",
     },
-    body: JSON.stringify({ username, password }),
+    body: JSON.stringify({ username: username.toLowerCase(), password }),
   });
 
   if (!response.ok) {
@@ -130,12 +147,10 @@ export interface WeeklyUserData {
 
 export interface DailyRepData {
   date: string;
-  Damian: number;
   Icefox: number;
-  restDays?: {
-    Damian: boolean;
-    Icefox: boolean;
-  };
+  Damian: number;
+  Odin: number;
+  restDays?: Record<AppUser, boolean>;
 }
 
 // All-time personal records for the authenticated user.
@@ -152,9 +167,9 @@ export interface PersonalBests {
 }
 
 export interface DashboardData {
-  today: Record<string, number>;
-  week: Record<string, WeeklyUserData>;
-  streaks: Record<string, number>;
+  today: Record<AppUser, number>;
+  week: Record<AppUser, WeeklyUserData>;
+  streaks: Record<AppUser, number>;
   last7Days: DailyRepData[];
   personalBests: PersonalBests;
 }
@@ -244,20 +259,17 @@ export interface MonthSet {
 }
 
 // Individual sets grouped by user for each calendar date.
-export interface MonthDailySets {
-  Damian: MonthSet[];
-  Icefox: MonthSet[];
-}
+export type MonthDailySets = Record<AppUser, MonthSet[]>;
 
 export interface MonthData {
   year: number;
   month: number;
 
   // Daily rep totals grouped by user and date.
-  data: Record<string, Record<string, number>>;
+  data: Record<AppUser, Record<string, number>>;
 
   // Manual rest days grouped by user.
-  restDays: Record<string, string[]>;
+  restDays: Record<AppUser, string[]>;
 
   // Individual sets grouped by date and user.
   sets: Record<string, MonthDailySets>;
