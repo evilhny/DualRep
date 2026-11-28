@@ -273,7 +273,8 @@ function Dashboard({
 
   const chartDays =
     chartRange === "week"
-      ? last7Days
+      // Exclude the current date so the weekly graph shows completed days only.
+      ? last7Days.slice(0, -1)
       : (() => {
           const today = new Date();
           const dates: string[] = [];
@@ -1136,7 +1137,6 @@ function Dashboard({
                   <h2 className="section-title">{user}</h2>
                 </div>
 
-                <p className="section-description">All-time records</p>
               </div>
 
               <div
