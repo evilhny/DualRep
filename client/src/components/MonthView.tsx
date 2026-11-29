@@ -18,7 +18,7 @@ const USERS: DashboardUser[] = ["Icefox", "Damian", "Odin"];
 const USER_COLORS: Record<DashboardUser, string> = {
   Icefox: "#A4193D",
   Damian: "#FFDFB9",
-  Odin: "#4B5563",
+  Odin: "#c9a24a",
 };
 
 function MonthView({

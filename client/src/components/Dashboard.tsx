@@ -28,7 +28,7 @@ const DASHBOARD_USERS: DashboardUser[] = ["Icefox", "Damian", "Odin"];
 const USER_COLORS: Record<DashboardUser, string> = {
   Icefox: "#A4193D",
   Damian: "#FFDFB9",
-  Odin: "#294C9F",
+  Odin: "#b8892e",
 };
 
 function getLocalDateKey(date: Date): string {
