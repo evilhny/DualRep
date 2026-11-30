@@ -790,6 +790,43 @@ p {
   gap: 8px;
 }
 
+.daily-set-inline-list {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 7px;
+  row-gap: 4px;
+  font-size: .88rem;
+  line-height: 1.5;
+  color: rgba(255,223,185,.78);
+}
+
+.daily-set-group-ellipse {
+  display: inline-flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border: 1px solid rgba(255,223,185,.18);
+  border-radius: 999px;
+  background: rgba(255,223,185,.035);
+  white-space: nowrap;
+}
+
+.daily-set-inline-item {
+  white-space: nowrap;
+}
+
+.daily-set-inline-item strong {
+  color: #ffdfb9;
+  font-weight: 650;
+}
+
+.daily-set-group-separator {
+  margin-left: 5px;
+  color: rgba(255,223,185,.38);
+}
+
 .daily-set-pill {
   display: inline-flex;
   align-items: center;

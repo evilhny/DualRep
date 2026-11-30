@@ -430,8 +430,13 @@ function Dashboard({
     };
   }
 
+  type TimestampedPushupSet = PushupSet & {
+  id: number | string;
+  created_at: string;
+};
+
   const selectedDaySets = monthData?.sets?.[selectedDate] as
-    | Record<DashboardUser, PushupSet[]>
+    | Record<DashboardUser, TimestampedPushupSet[]>
     | undefined;
 
   const selectedMonthValues = monthData?.data as
@@ -462,6 +467,25 @@ function Dashboard({
     const total = selectedDayTotals[userName];
     const isUserRestDay = selectedDayRest[userName];
 
+    const groupedSets = sets.reduce<
+      { createdAt: string; sets: TimestampedPushupSet[] }[]
+    >((groups, set) => {
+      const existingGroup = groups.find(
+        (group) => group.createdAt === set.created_at
+      );
+
+      if (existingGroup) {
+        existingGroup.sets.push(set);
+      } else {
+        groups.push({
+          createdAt: set.created_at,
+          sets: [set],
+        });
+      }
+
+      return groups;
+    }, []);
+
     return (
       <section
         className={`daily-user-breakdown ${userName.toLowerCase()}-daily-breakdown`}
@@ -489,38 +513,28 @@ function Dashboard({
         ) : sets.length > 0 ? (
           <div
             className="daily-set-inline-list"
-            aria-label={`${sets.length} push-up sets`}
-            style={{
-              display: "flex",
-              flexWrap: "wrap",
-              alignItems: "center",
-              columnGap: "7px",
-              rowGap: "4px",
-              fontSize: "0.88rem",
-              lineHeight: 1.5,
-              color: "rgba(255, 223, 185, 0.78)",
-            }}
+            aria-label={`${groupedSets.length} push-up sets`}
           >
-            {sets.map((set, index) => (
-              <span
-                className="daily-set-inline-item"
-                key={`${set.type}-${index}`}
-                style={{ whiteSpace: "nowrap" }}
+            {groupedSets.map((group) => (
+              <div
+                className="daily-set-group-ellipse"
+                key={group.createdAt}
               >
-                <span className="daily-set-type">{set.type}</span>{" "}
-                <strong style={{ fontWeight: 650 }}>{set.reps}</strong>
-                {index < sets.length - 1 && (
+                {group.sets.map((set, index) => (
                   <span
-                    aria-hidden="true"
-                    style={{
-                      marginLeft: "7px",
-                      color: "rgba(255, 223, 185, 0.38)",
-                    }}
+                    className="daily-set-inline-item"
+                    key={set.id}
                   >
-                    ·
+                    <span className="daily-set-type">{set.type}</span>{" "}
+                    <strong>{set.reps}</strong>
+                    {index < group.sets.length - 1 && (
+                      <span className="daily-set-group-separator" aria-hidden="true">
+                        ·
+                      </span>
+                    )}
                   </span>
-                )}
-              </span>
+                ))}
+              </div>
             ))}
           </div>
         ) : (

@@ -1226,6 +1226,7 @@ app.get("/api/month", requireAuth, async (req, res) => {
          "user",
          type,
          reps,
+         created_at::text AS created_at,
          (created_at AT TIME ZONE 'Asia/Kolkata')::date::text AS day
        FROM pushup_sets
        WHERE (created_at AT TIME ZONE 'Asia/Kolkata')::date >= $1::date
@@ -1269,6 +1270,7 @@ app.get("/api/month", requireAuth, async (req, res) => {
         id: row.id,
         type: row.type,
         reps: Number(row.reps),
+        created_at: row.created_at,
       });
     }
   }
