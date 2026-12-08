@@ -1,3 +1,4 @@
+
 import { useEffect, useState } from "react";
 import {
   getNotificationSettings,
@@ -94,6 +95,7 @@ function SettingsModal({ onClose }: Props) {
         reminderTime: settings.reminderTime,
         reminderDays: settings.reminderDays,
         partnerSetEnabled: settings.partnerSetEnabled,
+        dailyTarget: settings.dailyTarget,
       });
 
       setSettings(result);
@@ -129,7 +131,7 @@ function SettingsModal({ onClose }: Props) {
     return (
       <div className="settings-overlay">
         <section className="settings-panel">
-          <p className="settings-loading">Loading notification settings…</p>
+          <p className="settings-loading">Loading settings…</p>
         </section>
       </div>
     );
@@ -179,10 +181,39 @@ function SettingsModal({ onClose }: Props) {
         </button>
 
         <p className="settings-eyebrow">DUALREP</p>
-        <h2 id="settings-title">Notification settings</h2>
+        <h2 id="settings-title">Settings</h2>
         <p className="settings-intro">
-          Manage Discord notifications for your account.
+          Manage your daily goal and Discord notifications.
         </p>
+
+        <section className="settings-section">
+          <div>
+            <h3>Daily push-up target</h3>
+            <p>
+              Set how many push-ups you want to complete each day.
+              Leave it at 0 to disable the target.
+            </p>
+          </div>
+
+          <label className="settings-field">
+            <span>Daily target <small>reps</small></span>
+            <input
+              type="number"
+              min="0"
+              step="1"
+              inputMode="numeric"
+              value={settings.dailyTarget}
+              onChange={(event) => {
+                const value = event.target.value;
+                update(
+                  "dailyTarget",
+                  value === "" ? 0 : Math.max(0, Math.floor(Number(value) || 0))
+                );
+              }}
+              placeholder="e.g. 50"
+            />
+          </label>
+        </section>
 
         <section className="settings-section">
           <div className="settings-section-heading">

@@ -135,7 +135,22 @@ const testDmInFlight = new Set();
 const testDmCooldowns = new Map();
 const TEST_DM_COOLDOWN_MS = 30_000;
 
+let notificationSettingsMigrationPromise = null;
+
+async function ensureNotificationSettingsDailyTargetColumn() {
+  if (!notificationSettingsMigrationPromise) {
+    notificationSettingsMigrationPromise = db.query(
+      `ALTER TABLE notification_settings
+       ADD COLUMN IF NOT EXISTS daily_target INTEGER NOT NULL DEFAULT 0`
+    );
+  }
+
+  await notificationSettingsMigrationPromise;
+}
+
 async function getNotificationSettings(user) {
+  await ensureNotificationSettingsDailyTargetColumn();
+
   await db.query(
     `INSERT INTO notification_settings ("user")
      VALUES ($1)
@@ -149,7 +164,8 @@ async function getNotificationSettings(user) {
        reminder_time,
        reminder_days,
        partner_set_enabled,
-       test_dm_sent
+       test_dm_sent,
+       daily_target
      FROM notification_settings
      WHERE "user" = $1`,
     [user]
@@ -176,6 +192,7 @@ async function getNotificationSettings(user) {
     reminderTime: row.reminder_time,
     reminderDays,
     partnerSetEnabled: Boolean(row.partner_set_enabled),
+    dailyTarget: Number(row.daily_target) || 0,
     testDmSent: Boolean(row.test_dm_sent),
   };
 }
@@ -579,20 +596,27 @@ app.get("/api/notifications/settings", requireAuth, async (req, res) => {
 });
 
 // Update notification preferences.
+
+
 app.put("/api/notifications/settings", requireAuth, async (req, res) => {
   const {
     reminderEnabled,
     reminderTime,
     reminderDays,
     partnerSetEnabled,
+    dailyTarget,
   } = req.body || {};
 
   if (
     typeof reminderEnabled !== "boolean" ||
-    typeof partnerSetEnabled !== "boolean"
+    typeof partnerSetEnabled !== "boolean" ||
+    !Number.isInteger(dailyTarget) ||
+    dailyTarget < 0 ||
+    dailyTarget > 10000
   ) {
     return res.status(400).json({
-      error: "Invalid notification settings.",
+      error:
+        "Invalid notification settings. Daily target must be a whole number between 0 and 10000.",
     });
   }
 
@@ -617,6 +641,8 @@ app.put("/api/notifications/settings", requireAuth, async (req, res) => {
     });
   }
 
+  await ensureNotificationSettingsDailyTargetColumn();
+
   await db.query(
     `INSERT INTO notification_settings (
        "user",
@@ -624,14 +650,16 @@ app.put("/api/notifications/settings", requireAuth, async (req, res) => {
        reminder_time,
        reminder_days,
        partner_set_enabled,
-       test_dm_sent
+       test_dm_sent,
+       daily_target
      )
-     VALUES ($1, $2, $3, $4, $5, FALSE)
+     VALUES ($1, $2, $3, $4, $5, FALSE, $6)
      ON CONFLICT ("user") DO UPDATE SET
        reminder_enabled = EXCLUDED.reminder_enabled,
        reminder_time = EXCLUDED.reminder_time,
        reminder_days = EXCLUDED.reminder_days,
        partner_set_enabled = EXCLUDED.partner_set_enabled,
+       daily_target = EXCLUDED.daily_target,
        test_dm_sent = FALSE,
        updated_at = CURRENT_TIMESTAMP`,
     [
@@ -640,6 +668,7 @@ app.put("/api/notifications/settings", requireAuth, async (req, res) => {
       reminderTime,
       JSON.stringify([...reminderDays].sort((a, b) => a - b)),
       partnerSetEnabled,
+      dailyTarget,
     ]
   );
 

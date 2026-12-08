@@ -32,7 +32,6 @@ export interface AuthStatusResponse {
   setupRequired: boolean;
 }
 
-// Check whether the username needs first-time password setup.
 export async function checkUsername(
   username: AppUser
 ): Promise<AuthStatusResponse> {
@@ -52,7 +51,6 @@ export async function checkUsername(
   return response.json();
 }
 
-// Check whether an existing session is valid.
 export async function getCurrentUser(): Promise<AppUser | null> {
   const response = await fetch("/api/auth/me", {
     credentials: "same-origin",
@@ -70,7 +68,6 @@ export async function getCurrentUser(): Promise<AppUser | null> {
   return data.user;
 }
 
-// Log in using username and password.
 export async function login(
   username: AppUser,
   password: string
@@ -103,7 +100,6 @@ export async function login(
   return response.json();
 }
 
-// Create a password for a username that has no password yet.
 export async function setupPassword(
   username: AppUser,
   password: string
@@ -124,7 +120,6 @@ export async function setupPassword(
   return response.json();
 }
 
-// Explicitly log out.
 export async function logout(): Promise<void> {
   const response = await fetch("/api/auth/logout", {
     method: "POST",
@@ -153,7 +148,6 @@ export interface DailyRepData {
   restDays?: Record<AppUser, boolean>;
 }
 
-// All-time personal records for the authenticated user.
 export interface PersonalBests {
   daily: {
     reps: number;
@@ -190,7 +184,6 @@ export async function getDashboard(): Promise<DashboardData> {
    REST DAYS
 ========================= */
 
-// Mark today as a rest day for the logged-in user.
 export async function markTodayRestDay(): Promise<void> {
   const response = await fetch("/api/rest-days/today", {
     method: "POST",
@@ -202,7 +195,6 @@ export async function markTodayRestDay(): Promise<void> {
   }
 }
 
-// Undo today's rest day for the logged-in user.
 export async function undoTodayRestDay(): Promise<void> {
   const response = await fetch("/api/rest-days/today", {
     method: "DELETE",
@@ -251,27 +243,19 @@ export async function logPushupSets(sets: PushupSet[]) {
    MONTH VIEW
 ========================= */
 
-// Individual push-up set returned by the monthly API.
 export interface MonthSet {
   id: number;
   type: PushupType;
   reps: number;
 }
 
-// Individual sets grouped by user for each calendar date.
 export type MonthDailySets = Record<AppUser, MonthSet[]>;
 
 export interface MonthData {
   year: number;
   month: number;
-
-  // Daily rep totals grouped by user and date.
   data: Record<AppUser, Record<string, number>>;
-
-  // Manual rest days grouped by user.
   restDays: Record<AppUser, string[]>;
-
-  // Individual sets grouped by date and user.
   sets: Record<string, MonthDailySets>;
 }
 
@@ -302,6 +286,7 @@ export interface NotificationSettings {
   reminderTime: string;
   reminderDays: number[];
   partnerSetEnabled: boolean;
+  dailyTarget: number;
 }
 
 export async function getNotificationSettings(): Promise<NotificationSettings> {
