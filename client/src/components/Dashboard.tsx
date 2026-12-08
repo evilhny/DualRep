@@ -9,6 +9,8 @@ import {
   PointElement,
   LineElement,
   BarElement,
+  LineController,
+  BarController,
   Tooltip,
   Legend,
   Filler,
@@ -20,6 +22,8 @@ ChartJS.register(
   PointElement,
   LineElement,
   BarElement,
+  LineController,
+  BarController,
   Tooltip,
   Legend,
   Filler
