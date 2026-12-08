@@ -693,11 +693,53 @@ function Dashboard({
             </div>
           </div>
 
-          <p className="card-description">
-            {isRestDay
-              ? "Rest day marked · Your streak is protected"
-              : "Consecutive days with activity"}
-          </p>
+          <div
+            className="other-streaks"
+            style={{
+              display: "flex",
+              flexDirection: "column",
+              gap: "10px",
+              width: "100%",
+              maxWidth: "360px",
+              margin: "8px auto 0",
+            }}
+          >
+            {DASHBOARD_USERS.filter((userName) => userName !== user).map(
+              (userName) => (
+                <div
+                  key={userName}
+                  className="other-streak-row"
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: "12px",
+                    padding: "10px 14px",
+                    borderRadius: "10px",
+                    background: "rgba(255, 255, 255, 0.035)",
+                    border: "1px solid rgba(255, 223, 185, 0.1)",
+                  }}
+                >
+                  <div style={{ display: "flex", alignItems: "center", gap: "9px" }}>
+                    <span
+                      className={`legend-dot ${userName.toLowerCase()}-dot`}
+                      style={{
+                        backgroundColor: USER_COLORS[userName],
+                        flexShrink: 0,
+                      }}
+                    />
+                    <strong style={{ fontSize: "0.9rem" }}>{userName}</strong>
+                  </div>
+                  <div style={{ display: "flex", alignItems: "baseline", gap: "5px" }}>
+                    <strong style={{ fontSize: "1.35rem" }}>
+                      {data.streaks[userName] ?? 0}
+                    </strong>
+                    <span className="section-description">days</span>
+                  </div>
+                </div>
+              )
+            )}
+          </div>
 
           {error && (
             <p className="error-message" role="alert">
