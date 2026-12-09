@@ -1000,7 +1000,13 @@ function Dashboard({
               (name) =>
                 `${name} ${visibleSevenDayUsers[name] ? "visible" : "hidden"}`
             ).join(", ")}.`}
-            style={{ width: "100%", overflow: "hidden", background: "none",}}
+            style={{
+              width: "100%",
+              height: "180px",
+              position: "relative",
+              overflow: "hidden",
+              background: "none",
+            }}
           >
             <Chart
               type={chartType}
@@ -1036,7 +1042,8 @@ function Dashboard({
               }}
               options={{
                 responsive: true,
-                maintainAspectRatio: true,
+                maintainAspectRatio: false,
+                animation: false,
                 aspectRatio: 2.6,
                 interaction: { mode: "index", intersect: false },
                 plugins: {

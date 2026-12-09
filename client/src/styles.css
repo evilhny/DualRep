@@ -48,7 +48,7 @@ body::before {
   background-position: 50% 0%, 0% 0%, 100% 0%;
   background-repeat: no-repeat;
   animation: dualrep-glow-pan 45s linear infinite alternate;
-  will-change: background-position;
+  will-change: transform;
 }
 
 @keyframes dualrep-glow-pan {
@@ -400,7 +400,8 @@ p {
 .seven-day-chart {
   display: block !important;
   width: 100%;
-  height: auto !important;
+  height: 180px;
+  min-height: 180px;
   min-width: 0;
   padding: 8px 0 0;
   overflow: hidden;
@@ -2322,7 +2323,7 @@ input:focus-visible {
 
   #root .app .seven-day-chart {
     height: 180px;
-    gap: 4px;
+    min-height: 180px;
   }
 
   #root .app .seven-day-bars {
